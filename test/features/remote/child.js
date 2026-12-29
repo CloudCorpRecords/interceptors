@@ -9,6 +9,9 @@ function makeRequest() {
     .then((json) => {
       process.send(`done:${JSON.stringify(json)}`)
     })
+    .catch((error) => {
+      process.send(`done:error:${error.name}`)
+    })
 }
 
 process.on('message', (message) => {

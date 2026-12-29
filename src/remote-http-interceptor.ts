@@ -30,6 +30,7 @@ export interface SerializedResponse {
   statusText: string
   headers: Array<[string, string]>
   body: string | null
+  type?: ResponseType
 }
 
 const logger = createLogger('remote-http')
@@ -91,6 +92,11 @@ export class RemoteHttpInterceptor extends BatchInterceptor<
             const responseInit = JSON.parse(
               serializedResponse
             ) as SerializedResponse
+
+            if (responseInit.type === 'error') {
+              controller.respondWith(Response.error())
+              return resolve()
+            }
 
             const mockedResponse = new FetchResponse(responseInit.body, {
               url: request.url,
@@ -191,7 +197,23 @@ export class RemoteHttpResolver extends Interceptor<HttpRequestEventMap> {
         respondWith: async (response) => {
           if (isResponseError(response)) {
             logger.verbose('received a network error %o', { response })
-            throw new Error('Not implemented')
+
+            // Send the serialized error response to the child process.
+            // A "Response.error()" carries no body, status text, or
+            // headers worth serializing: its "type" is the contract
+            // the child needs to revive it as a network error.
+            const serializedResponse = JSON.stringify({
+              status: response.status,
+              statusText: response.statusText,
+              headers: Array.from(response.headers.entries()),
+              body: null,
+              type: response.type,
+            } satisfies SerializedResponse)
+
+            this.process.send(
+              `response:${requestJson.id}:${serializedResponse}`
+            )
+            return
           }
 
           const responseClone = FetchResponse.clone(response)

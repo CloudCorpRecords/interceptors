@@ -54,11 +54,39 @@ it('intercepts an HTTP request made in a child process', async () => {
       }
 
       const [, responseString] = message.match(/^done:(.+)$/) || []
-      resolve(JSON.parse(responseString))
+
+      try {
+        resolve(JSON.parse(responseString))
+      } catch {
+        // Not this test's response: a later test's error payload
+        // also arrives on this shared child process.
+      }
     })
     child.addListener('error', reject)
     child.addListener('exit', reject)
   })
 
   expect(response).toEqual({ mockedFromParent: true })
+})
+
+it('supports "Response.error()" mocked in the parent process', async () => {
+  resolver.on('request', ({ controller }) => {
+    controller.respondWith(Response.error())
+  })
+
+  child.send('make:request')
+
+  const result = await new Promise((resolve, reject) => {
+    child.addListener('message', (message) => {
+      if (typeof message !== 'string' || !message.startsWith('done:')) {
+        return
+      }
+
+      resolve(message)
+    })
+    child.addListener('error', reject)
+    child.addListener('exit', reject)
+  })
+
+  expect(result).toBe('done:error:TypeError')
 })
